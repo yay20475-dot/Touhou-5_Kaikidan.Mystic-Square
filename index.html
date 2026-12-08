@@ -1693,6 +1693,7 @@
         var rafId = null;
         var lastTrigger = 0;
         var stateMap = null;
+        var lastValMap = null;
         var scanBase = 0;
         var scanSize = 0;
 
@@ -1727,13 +1728,13 @@
 
         function triggerInstantX() {
           var now = performance.now();
-          if (now - lastTrigger < 2500) return;
+          if (now - lastTrigger < 3000) return;
           lastTrigger = now;
           var btnX = document.querySelector('.action-controls input[value="X"]');
           kd(btnX, 88);
           setTimeout(function() {
             ku(btnX, 88);
-          }, 65);
+          }, 70);
         }
 
         function getHeap() {
@@ -1768,8 +1769,11 @@
             scanSize = Math.min(0x800000, len - scanBase);
           }
           stateMap = new Uint8Array(scanSize);
+          lastValMap = new Uint8Array(scanSize);
           for (var j = 0; j < scanSize; j++) {
-            stateMap[j] = heap[scanBase + j] === 0 ? 1 : 0;
+            var v = heap[scanBase + j];
+            stateMap[j] = v === 0 ? 1 : 0;
+            lastValMap[j] = v;
           }
         }
 
@@ -1789,9 +1793,24 @@
                   var st = stateMap[j];
                   if (st === 0) continue;
                   var curM = heap[scanBase + j];
-                  if (curM === 0) {
-                    if (st < 60) stateMap[j] = st + 1;
-                  } else if (st >= 30 && curM > 32 && curM <= 96) {
+                  var prevM = lastValMap[j];
+
+                  if (st < 100) {
+                    if (curM === 0) {
+                      if (st < 99) stateMap[j] = st + 1;
+                    } else if (st >= 60 && curM >= 40 && curM <= 96) {
+                      stateMap[j] = 100;
+                    } else {
+                      stateMap[j] = 0;
+                    }
+                  } else if (st >= 100 && st < 103) {
+                    if (curM === prevM - 1 && curM > 32) {
+                      stateMap[j] = st + 1;
+                    } else if (curM === prevM) {
+                    } else {
+                      stateMap[j] = 0;
+                    }
+                  } else if (st === 103) {
                     var realAddr = scanBase + j;
                     var bFound = -1;
                     for (var d = -16; d <= 16; d++) {
@@ -1808,14 +1827,14 @@
                       bombAddr = bFound;
                       prevMiss = curM;
                       stateMap = null;
+                      lastValMap = null;
                       triggerInstantX();
                       break;
                     } else {
                       stateMap[j] = 0;
                     }
-                  } else {
-                    stateMap[j] = 0;
                   }
+                  lastValMap[j] = curM;
                 }
               }
             } else {
@@ -1838,11 +1857,13 @@
             bombAddr = -1;
             prevMiss = 0;
             stateMap = null;
+            lastValMap = null;
             if (!rafId) {
               rafId = requestAnimationFrame(watchMissTimeLoop);
             }
           } else {
             stateMap = null;
+            lastValMap = null;
           }
         };
 
