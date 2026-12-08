@@ -1282,6 +1282,7 @@
   <span><input type="checkbox" id="lowFps1" onchange="updateFpsScale()">Low FPS</span>
   <span><input type="checkbox" id="lowFps2" onchange="updateFpsScale()">Low FPS 2</span>
   <span><input type="checkbox" id="lowFps3" onchange="updateFpsScale()">Low FPS 3</span>
+  <span><input type="checkbox" id="highFps" onchange="updateFpsScale()">High FPS</span>
   <span><input type="checkbox" id="resize">Resize canvas</span>
   <span><input type="checkbox" id="pointerLock" checked>Lock/hide mouse pointer &nbsp;&nbsp;&nbsp;</span>
   <span><input type="button" value="Fullscreen" onclick="Module.requestFullscreen(document.getElementById('pointerLock').checked, 
@@ -1353,12 +1354,15 @@
         var c1 = document.getElementById('lowFps1').checked;
         var c2 = document.getElementById('lowFps2').checked;
         var c3 = document.getElementById('lowFps3').checked;
+        var c0 = document.getElementById('highFps').checked;
         if (c3) {
           fpsScale = 0.25;
 		} else if (c2) {
           fpsScale = 0.5;
         } else if (c1) {
           fpsScale = 1 / 1.5;
+		} else if (c0) {
+          fpsScale = 1.5;
         } else {
           fpsScale = 1.0;
         }
