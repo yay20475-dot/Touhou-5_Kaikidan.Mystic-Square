@@ -1281,7 +1281,7 @@
 <span id='controls'>
   <span><input type="checkbox" id="lowFps1" onchange="updateFpsScale()">Low FPS</span>
   <span><input type="checkbox" id="lowFps2" onchange="updateFpsScale()">Low FPS 2</span>
-  <span><input type="checkbox" id="lowFpsWhite" onchange="updateFpsScale()">Low FPS White</span>
+  <span><input type="checkbox" id="lowFps3" onchange="updateFpsScale()">Low FPS 3</span>
   <span><input type="checkbox" id="resize">Resize canvas</span>
   <span><input type="checkbox" id="pointerLock" checked>Lock/hide mouse pointer &nbsp;&nbsp;&nbsp;</span>
   <span><input type="button" value="Fullscreen" onclick="Module.requestFullscreen(document.getElementById('pointerLock').checked, 
@@ -1352,7 +1352,10 @@
       function updateFpsScale() {
         var c1 = document.getElementById('lowFps1').checked;
         var c2 = document.getElementById('lowFps2').checked;
-        if (c2) {
+        var c3 = document.getElementById('lowFps3').checked;
+        if (c3) {
+          fpsScale = 0.25;
+		} else if (c2) {
           fpsScale = 0.5;
         } else if (c1) {
           fpsScale = 1 / 1.5;
@@ -1678,184 +1681,6 @@
         e.preventDefault();
       }, {passive: false});
     </script>
-<script type="text/javascript">
-(function() {
-  var controls = document.getElementById('controls');
-  var lowFps2 = document.getElementById('lowFps2');
-  if (controls && lowFps2 && !document.getElementById('lowFpsWhite')) {
-    var span = document.createElement('span');
-    span.innerHTML = ' <input type="checkbox" id="lowFpsWhite" onchange="updateFpsScale()">Low FPS White';
-    lowFps2.parentNode.insertAdjacentElement('afterend', span);
-  }
-
-  var isWhiteFlashing = false;
-  var holdFrames = 0;
-  var prevGrid = null;
-  var lastScanTime = 0;
-  var W = 96;
-  var H = 90;
-
-  var origUpdateFps = window.updateFpsScale;
-  window.updateFpsScale = function() {
-    var cwEl = document.getElementById('lowFpsWhite');
-    if (cwEl && cwEl.checked && isWhiteFlashing) {
-      window.fpsScale = 1 / 60;
-      return;
-    }
-    if (typeof origUpdateFps === 'function') {
-      origUpdateFps();
-    }
-  };
-
-  function processPixels(raw, fullW, fullH, stepX, stepY, isBottomUp) {
-    var currGrid = new Uint8Array(W * H);
-    var totalWhite = 0;
-
-    for (var y = 0; y < H; y++) {
-      var realY = isBottomUp ? (H - 1 - y) * stepY : y * stepY;
-      var srcRow = realY * fullW * 4;
-      var dstRow = y * W;
-      for (var x = 0; x < W; x++) {
-        var idx = srcRow + (x * stepX) * 4;
-        if (raw[idx] >= 250 && raw[idx + 1] >= 250 && raw[idx + 2] >= 250) {
-          currGrid[dstRow + x] = 1;
-          totalWhite++;
-        }
-      }
-    }
-
-    var detected = false;
-    if (prevGrid && totalWhite >= 8 && totalWhite <= 1200) {
-      for (var gy = 1; gy < H - 6; gy++) {
-        for (var gx = 1; gx < W - 6; gx++) {
-          var wCount = 0;
-          var diffCount = 0;
-          for (var dy = 0; dy < 6; dy++) {
-            var rOff = (gy + dy) * W + gx;
-            for (var dx = 0; dx < 6; dx++) {
-              var p = rOff + dx;
-              if (currGrid[p]) wCount++;
-              if (currGrid[p] !== prevGrid[p]) diffCount++;
-            }
-          }
-          if (wCount >= 12 && wCount <= 34 && diffCount >= 10) {
-            detected = true;
-            break;
-          }
-        }
-        if (detected) break;
-      }
-    }
-
-    prevGrid = currGrid;
-
-    if (detected) {
-      holdFrames = 4;
-    } else if (holdFrames > 0) {
-      holdFrames--;
-    }
-
-    var active = holdFrames > 0;
-    if (active !== isWhiteFlashing) {
-      isWhiteFlashing = active;
-      window.updateFpsScale();
-    }
-  }
-
-  function analyzeWebGL(gl) {
-    var cwEl = document.getElementById('lowFpsWhite');
-    if (!cwEl || !cwEl.checked) {
-      prevGrid = null;
-      holdFrames = 0;
-      if (isWhiteFlashing) {
-        isWhiteFlashing = false;
-        window.updateFpsScale();
-      }
-      return;
-    }
-
-    var now = performance.now();
-    if (now - lastScanTime < 16) return;
-    lastScanTime = now;
-
-    var cw = gl.drawingBufferWidth;
-    var ch = gl.drawingBufferHeight;
-    if (cw < 200 || ch < 200) return;
-
-    var startX = Math.floor(cw * 0.05);
-    var startY = Math.floor(ch * 0.04);
-    var spanW = Math.floor(cw * 0.60);
-    var spanH = Math.floor(ch * 0.92);
-    var stepX = Math.floor(spanW / W);
-    var stepY = Math.floor(spanH / H);
-    if (stepX < 1 || stepY < 1) return;
-
-    var fullW = W * stepX;
-    var fullH = H * stepY;
-    var raw = new Uint8Array(fullW * fullH * 4);
-
-    try {
-      gl.readPixels(startX, startY, fullW, fullH, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-      processPixels(raw, fullW, fullH, stepX, stepY, true);
-    } catch (e) {}
-  }
-
-  function hookWebGLProto(proto) {
-    if (!proto || proto.__whiteHooked) return;
-    proto.__whiteHooked = true;
-
-    var origDrawArrays = proto.drawArrays;
-    proto.drawArrays = function() {
-      var res = origDrawArrays.apply(this, arguments);
-      if (this.canvas && this.canvas.id === 'canvas') analyzeWebGL(this);
-      return res;
-    };
-
-    var origDrawElements = proto.drawElements;
-    proto.drawElements = function() {
-      var res = origDrawElements.apply(this, arguments);
-      if (this.canvas && this.canvas.id === 'canvas') analyzeWebGL(this);
-      return res;
-    };
-  }
-
-  if (window.WebGLRenderingContext) hookWebGLProto(WebGLRenderingContext.prototype);
-  if (window.WebGL2RenderingContext) hookWebGLProto(WebGL2RenderingContext.prototype);
-
-  var origPutImageData = CanvasRenderingContext2D.prototype.putImageData;
-  CanvasRenderingContext2D.prototype.putImageData = function() {
-    var res = origPutImageData.apply(this, arguments);
-    if (this.canvas && this.canvas.id === 'canvas') {
-      var cwEl = document.getElementById('lowFpsWhite');
-      if (cwEl && cwEl.checked) {
-        var now = performance.now();
-        if (now - lastScanTime >= 16) {
-          lastScanTime = now;
-          var cw = this.canvas.width;
-          var ch = this.canvas.height;
-          if (cw >= 200 && ch >= 200) {
-            var startX = Math.floor(cw * 0.05);
-            var startY = Math.floor(ch * 0.04);
-            var spanW = Math.floor(cw * 0.60);
-            var spanH = Math.floor(ch * 0.92);
-            var stepX = Math.floor(spanW / W);
-            var stepY = Math.floor(spanH / H);
-            if (stepX >= 1 && stepY >= 1) {
-              var fullW = W * stepX;
-              var fullH = H * stepY;
-              try {
-                var img = this.getImageData(startX, startY, fullW, fullH);
-                processPixels(img.data, fullW, fullH, stepX, stepY, false);
-              } catch (e) {}
-            }
-          }
-        }
-      }
-    }
-    return res;
-  };
-})();
-</script>
     <script type="text/javascript">
 
       (function() {
