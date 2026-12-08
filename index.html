@@ -1360,65 +1360,17 @@
           fpsScale = 1.0;
         }
       }
-      HTMLCanvasElement.prototype.getContext = function(type, attrs) {
-        if (type === 'webgl' || type === 'webgl2') {
-          attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
-        }
-        return origGetContext.call(this, type, attrs);
-      };
-
-      var fpsScale = 1.0;
-      var isWhiteFlashing = false;
-      var origPerfNow = performance.now.bind(performance);
-      var origDateNow = Date.now;
-      var baseRealTime = origPerfNow();
-      var baseFakeTime = baseRealTime;
-      var baseRealDate = origDateNow();
-      var baseFakeDate = baseRealDate;
-
-      performance.now = function() {
-        var now = origPerfNow();
-        var delta = now - baseRealTime;
-        baseRealTime = now;
-        baseFakeTime += delta * fpsScale;
-        return baseFakeTime;
-      };
-
-      Date.now = function() {
-        var now = origDateNow();
-        var delta = now - baseRealDate;
-        baseRealDate = now;
-        baseFakeDate += delta * fpsScale;
-        return Math.floor(baseFakeDate);
-      };
-
-      function updateFpsScale() {
-        var c1 = document.getElementById('lowFps1').checked;
-        var c2 = document.getElementById('lowFps2').checked;
-        var cw = document.getElementById('lowFpsWhite').checked;
-
-        if (cw && isWhiteFlashing) {
-          fpsScale = 1 / 60;
-        } else if (c2) {
-          fpsScale = 0.5;
-        } else if (c1) {
-          fpsScale = 1 / 1.5;
-        } else {
-          fpsScale = 1.0;
-        }
-      }
-
       (function() {
-        var offCanvas = document.createElement('canvas');
-        offCanvas.width = 64;
-        offCanvas.height = 64;
-        var offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
-        var lastCheck = 0;
+        var W = 128;
+        var H = 120;
+        var prevFrame = null;
+        var holdFrames = 0;
 
-        function checkWhiteFlash() {
-          requestAnimationFrame(checkWhiteFlash);
+        setInterval(function() {
           var cwEl = document.getElementById('lowFpsWhite');
           if (!cwEl || !cwEl.checked) {
+            prevFrame = null;
+            holdFrames = 0;
             if (isWhiteFlashing) {
               isWhiteFlashing = false;
               updateFpsScale();
@@ -1426,36 +1378,80 @@
             return;
           }
 
-          var now = origPerfNow();
-          if (now - lastCheck < 35) return;
-          lastCheck = now;
-
           var gameCanvas = document.getElementById('canvas');
-          if (!gameCanvas || gameCanvas.width === 0 || gameCanvas.height === 0) return;
+          if (!gameCanvas || gameCanvas.width < 100 || gameCanvas.height < 100) return;
 
           try {
-            var playW = Math.floor(gameCanvas.width * 0.65);
-            var playH = gameCanvas.height;
-            offCtx.drawImage(gameCanvas, 0, 0, playW, playH, 0, 0, 64, 64);
-            var data = offCtx.getImageData(0, 0, 64, 64).data;
+            if (!window._wScanCanvas) {
+              window._wScanCanvas = document.createElement('canvas');
+              window._wScanCanvas.width = W;
+              window._wScanCanvas.height = H;
+              window._wScanCtx = window._wScanCanvas.getContext('2d', { willReadFrequently: true });
+            }
 
-            var pureWhitePixels = 0;
-            for (var i = 0; i < data.length; i += 4) {
-              if (data[i] >= 248 && data[i + 1] >= 248 && data[i + 2] >= 248) {
-                pureWhitePixels++;
+            var playX = Math.floor(gameCanvas.width * 0.05);
+            var playW = Math.floor(gameCanvas.width * 0.60);
+            var playY = Math.floor(gameCanvas.height * 0.04);
+            var playH = Math.floor(gameCanvas.height * 0.92);
+
+            window._wScanCtx.drawImage(gameCanvas, playX, playY, playW, playH, 0, 0, W, H);
+            var data = window._wScanCtx.getImageData(0, 0, W, H).data;
+
+            var currWhite = new Uint8Array(W * H);
+            var totalWhite = 0;
+
+            for (var i = 0, p = 0; i < data.length; i += 4, p++) {
+              if (data[i] >= 250 && data[i + 1] >= 250 && data[i + 2] >= 250) {
+                currWhite[p] = 1;
+                totalWhite++;
               }
             }
 
-            var detected = (pureWhitePixels >= 4 && pureWhitePixels <= 450);
+            var detected = false;
 
-            if (detected !== isWhiteFlashing) {
-              isWhiteFlashing = detected;
+            if (prevFrame && totalWhite >= 12 && totalWhite <= 1800) {
+              var bestCluster = 0;
+
+              for (var y = 2; y < H - 8; y += 2) {
+                for (var x = 2; x < W - 8; x += 2) {
+                  var whiteCount = 0;
+                  var toggleCount = 0;
+
+                  for (var dy = 0; dy < 8; dy++) {
+                    var rowOffset = (y + dy) * W + x;
+                    for (var dx = 0; dx < 8; dx++) {
+                      var idx = rowOffset + dx;
+                      if (currWhite[idx]) whiteCount++;
+                      if (currWhite[idx] !== prevFrame[idx]) toggleCount++;
+                    }
+                  }
+
+                  if (whiteCount >= 18 && whiteCount <= 58 && toggleCount >= 14) {
+                    if (whiteCount > bestCluster) bestCluster = whiteCount;
+                  }
+                }
+              }
+
+              if (bestCluster > 0) {
+                detected = true;
+              }
+            }
+
+            prevFrame = currWhite;
+
+            if (detected) {
+              holdFrames = 3;
+            } else if (holdFrames > 0) {
+              holdFrames--;
+            }
+
+            var active = holdFrames > 0;
+            if (active !== isWhiteFlashing) {
+              isWhiteFlashing = active;
               updateFpsScale();
             }
           } catch (e) {}
-        }
-
-        requestAnimationFrame(checkWhiteFlash);
+        }, 25);
       })();
       var statusElement = document.getElementById('status');
       var progressElement = document.getElementById('progress');
