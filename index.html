@@ -1360,10 +1360,6 @@
           fpsScale = 1.0;
         }
       }
-      var statusElement = document.getElementById('status');
-      var progressElement = document.getElementById('progress');
-      var spinnerElement = document.getElementById('spinner');
-      var origGetContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function(type, attrs) {
         if (type === 'webgl' || type === 'webgl2') {
           attrs = Object.assign({}, attrs, { preserveDrawingBuffer: true });
@@ -1461,6 +1457,11 @@
 
         requestAnimationFrame(checkWhiteFlash);
       })();
+      var statusElement = document.getElementById('status');
+      var progressElement = document.getElementById('progress');
+      var spinnerElement = document.getElementById('spinner');
+      var origGetContext = HTMLCanvasElement.prototype.getContext;
+
       var Module = {
         preRun: [],
         postRun: [],
