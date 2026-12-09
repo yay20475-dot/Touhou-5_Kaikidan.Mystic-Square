@@ -1690,19 +1690,19 @@
 (function() {
   var dbCheckbox = document.getElementById('autoDeathbomb');
   var canvas = document.getElementById('canvas');
-  var isBombing = false;
-  var dbAddr = -1;
-  var prevHeap = null;
+  var dbTimerAddr = -1;
+  var lastVal = 0;
+  var isFiring = false;
 
   function pressX() {
-    if (isBombing) return;
-    isBombing = true;
+    if (isFiring) return;
+    isFiring = true;
 
     if (typeof toggleAutoKey === 'function') {
       toggleAutoKey(88, true);
       setTimeout(function() {
         toggleAutoKey(88, false);
-        setTimeout(function() { isBombing = false; }, 2500);
+        setTimeout(function() { isFiring = false; }, 2500);
       }, 60);
       return;
     }
@@ -1744,47 +1744,54 @@
           targets[t].dispatchEvent(evUp);
         }
       }
-      setTimeout(function() { isBombing = false; }, 2500);
+      setTimeout(function() { isFiring = false; }, 2500);
     }, 60);
+  }
+
+  function locateDeathbombDirect() {
+    if (typeof Module === 'undefined' || !Module.HEAPU8 || !Module.HEAP16) return -1;
+    var u8 = Module.HEAPU8;
+    var i16 = Module.HEAP16;
+
+    for (var i = 0; i < i16.length - 64; i++) {
+      if (i16[i] >= 128 && i16[i] <= 6016 && i16[i + 1] >= 256 && i16[i + 1] <= 5632) {
+        var byteBase = i * 2;
+        if (u8[byteBase - 2] === 0 && u8[byteBase - 1] === 0 && u8[byteBase + 4] === 0) {
+          var checkLives = u8[byteBase + 16];
+          var checkBombs = u8[byteBase + 17];
+          if (checkLives >= 1 && checkLives <= 8 && checkBombs >= 0 && checkBombs <= 8) {
+            return byteBase - 2;
+          }
+        }
+      }
+    }
+    return -1;
   }
 
   if (dbCheckbox) {
     dbCheckbox.addEventListener('change', function() {
-      dbAddr = -1;
-      if (this.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
-        prevHeap = new Uint8Array(Module.HEAPU8);
+      if (this.checked) {
+        dbTimerAddr = locateDeathbombDirect();
+        lastVal = 0;
       } else {
-        prevHeap = null;
+        dbTimerAddr = -1;
       }
     });
   }
 
   function loop() {
     if (dbCheckbox && dbCheckbox.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
-      var heap = Module.HEAPU8;
-
-      if (dbAddr === -1 && prevHeap) {
-        for (var i = 16; i < heap.length - 16; i++) {
-          if (prevHeap[i] === 0 && heap[i] === 8) {
-            if ((heap[i - 1] === 2 || heap[i - 2] === 2 || heap[i + 1] === 2 || heap[i + 2] === 2) &&
-                (prevHeap[i - 1] === 1 || prevHeap[i - 2] === 1 || prevHeap[i + 1] === 1 || prevHeap[i + 2] === 1)) {
-              dbAddr = i;
-              pressX();
-              break;
-            }
-          }
-        }
-        prevHeap.set(heap);
-      } else if (dbAddr !== -1 && prevHeap) {
-        var cur = heap[dbAddr];
-        var old = prevHeap[dbAddr];
-        if (old === 0 && cur >= 6 && cur <= 8) {
+      if (dbTimerAddr === -1) {
+        dbTimerAddr = locateDeathbombDirect();
+      } else {
+        var cur = Module.HEAPU8[dbTimerAddr];
+        if (lastVal === 0 && cur >= 5 && cur <= 10) {
           pressX();
         }
-        if (cur > 20) {
-          dbAddr = -1;
+        if (cur > 16) {
+          dbTimerAddr = -1;
         } else {
-          prevHeap[dbAddr] = cur;
+          lastVal = cur;
         }
       }
     }
