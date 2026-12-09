@@ -1288,11 +1288,12 @@
   <span><input type="button" value="Fullscreen" onclick="Module.requestFullscreen(document.getElementById('pointerLock').checked, 
                                                                             document.getElementById('resize').checked)">
   </span>
-  <div id="toggleCtrlWrap">
-    <label><input type="checkbox" id="autoShift" onchange="toggleAutoKey(16, this.checked)">Auto Shift</label>
-    <label><input type="checkbox" id="autoZ" onchange="toggleAutoKey(90, this.checked)">Auto Z</label>
-    <label id="joyLabel"><input type="checkbox" id="useJoystick" onchange="toggleCtrlMode(this.checked)">Joystick</label>
-  </div>
+<div id="toggleCtrlWrap">
+  <label><input type="checkbox" id="autoDeathbomb" checked>Auto Deathbomb</label>
+  <label><input type="checkbox" id="autoShift" onchange="toggleAutoKey(16, this.checked)">Auto Shift</label>
+  <label><input type="checkbox" id="autoZ" onchange="toggleAutoKey(90, this.checked)">Auto Z</label>
+  <label id="joyLabel"><input type="checkbox" id="useJoystick" onchange="toggleCtrlMode(this.checked)">Joystick</label>
+</div>
 </span>
 
     <div class="emscripten">
@@ -1685,6 +1686,78 @@
         e.preventDefault();
       }, {passive: false});
     </script>
+<script type="text/javascript">
+(function() {
+  var dbCheckbox = document.getElementById('autoDeathbomb');
+  var canvas = document.getElementById('canvas');
+  var isBombing = false;
+  var lastStateSnapshot = null;
+  var missAddr = -1;
+
+  function triggerDeathbomb() {
+    if (isBombing || (dbCheckbox && !dbCheckbox.checked)) return;
+    isBombing = true;
+
+    if (typeof pressKey === 'function') {
+      pressKey(88);
+    } else {
+      var evDown = new KeyboardEvent('keydown', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true });
+      canvas.dispatchEvent(evDown);
+      window.dispatchEvent(evDown);
+    }
+
+    setTimeout(function() {
+      if (typeof releaseKey === 'function') {
+        releaseKey(88);
+      } else {
+        var evUp = new KeyboardEvent('keyup', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true });
+        canvas.dispatchEvent(evUp);
+        window.dispatchEvent(evUp);
+      }
+      setTimeout(function() { isBombing = false; }, 1500);
+    }, 60);
+  }
+
+  function onManualX(e) {
+    if (e.keyCode === 88 && !isBombing && typeof Module !== 'undefined' && Module.HEAPU8) {
+      if (!lastStateSnapshot) {
+        lastStateSnapshot = new Uint8Array(Module.HEAPU8);
+      }
+    }
+  }
+  window.addEventListener('keydown', onManualX);
+  if (canvas) canvas.addEventListener('keydown', onManualX);
+
+  function monitorDeathbombLoop() {
+    if (dbCheckbox && dbCheckbox.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
+      var heap = Module.HEAPU8;
+
+      if (missAddr === -1) {
+        if (lastStateSnapshot) {
+          for (var i = 0; i < heap.length; i++) {
+            if (lastStateSnapshot[i] === 0 && heap[i] >= 6 && heap[i] <= 12) {
+              missAddr = i;
+              break;
+            }
+          }
+        }
+        lastStateSnapshot = new Uint8Array(heap);
+      } else {
+        var timerVal = heap[missAddr];
+        if (timerVal >= 2 && timerVal <= 12) {
+          triggerDeathbomb();
+        }
+        if (timerVal > 50) {
+          missAddr = -1;
+        }
+      }
+    }
+    requestAnimationFrame(monitorDeathbombLoop);
+  }
+
+  requestAnimationFrame(monitorDeathbombLoop);
+})();
+</script>
     <script type="text/javascript">
 
       (function() {
