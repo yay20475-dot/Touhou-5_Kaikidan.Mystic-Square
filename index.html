@@ -1692,76 +1692,127 @@
   var canvas = document.getElementById('canvas');
   var isBombing = false;
   var missAddr = -1;
+  var candidates = null;
   var prevHeap = null;
-  var stableZeros = null;
 
-  function triggerDeathbomb() {
-    if (isBombing || !dbCheckbox || !dbCheckbox.checked) return;
+  function fireKeyX() {
+    if (isBombing) return;
     isBombing = true;
 
-    if (typeof pressKey === 'function') {
-      pressKey(88);
-    } else {
-      var evDown = new KeyboardEvent('keydown', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true });
-      canvas.dispatchEvent(evDown);
-      window.dispatchEvent(evDown);
+    if (typeof toggleAutoKey === 'function') {
+      toggleAutoKey(88, true);
+    }
+
+    var btns = document.querySelectorAll('#softkbd input, #softkbd button, input[type="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if ((b.value && b.value.toUpperCase() === 'X') || (b.innerText && b.innerText.toUpperCase() === 'X')) {
+        try {
+          b.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
+        } catch (e) {}
+        b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      }
+    }
+
+    var targets = [canvas, document, window];
+    for (var t = 0; t < targets.length; t++) {
+      if (targets[t]) {
+        var evDown = new KeyboardEvent('keydown', {
+          keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true
+        });
+        Object.defineProperty(evDown, 'keyCode', { get: function() { return 88; } });
+        Object.defineProperty(evDown, 'which', { get: function() { return 88; } });
+        targets[t].dispatchEvent(evDown);
+      }
     }
 
     setTimeout(function() {
-      if (typeof releaseKey === 'function') {
-        releaseKey(88);
-      } else {
-        var evUp = new KeyboardEvent('keyup', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true });
-        canvas.dispatchEvent(evUp);
-        window.dispatchEvent(evUp);
+      if (typeof toggleAutoKey === 'function') {
+        toggleAutoKey(88, false);
       }
-      setTimeout(function() { isBombing = false; }, 2000);
-    }, 50);
+
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        if ((b.value && b.value.toUpperCase() === 'X') || (b.innerText && b.innerText.toUpperCase() === 'X')) {
+          try {
+            b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
+          } catch (e) {}
+          b.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+        }
+      }
+
+      for (var t = 0; t < targets.length; t++) {
+        if (targets[t]) {
+          var evUp = new KeyboardEvent('keyup', {
+            keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true
+          });
+          Object.defineProperty(evUp, 'keyCode', { get: function() { return 88; } });
+          Object.defineProperty(evUp, 'which', { get: function() { return 88; } });
+          targets[t].dispatchEvent(evUp);
+        }
+      }
+
+      setTimeout(function() { isBombing = false; }, 1800);
+    }, 90);
   }
 
-  dbCheckbox.addEventListener('change', function() {
-    if (this.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
-      missAddr = -1;
-      prevHeap = new Uint8Array(Module.HEAPU8);
-      stableZeros = new Uint8Array(prevHeap.length);
-      for (var i = 0; i < prevHeap.length; i++) {
-        if (prevHeap[i] === 0) stableZeros[i] = 1;
+  if (dbCheckbox) {
+    dbCheckbox.addEventListener('change', function() {
+      if (this.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
+        missAddr = -1;
+        prevHeap = new Uint8Array(Module.HEAPU8);
+        candidates = new Uint8Array(prevHeap.length);
+        for (var i = 0; i < prevHeap.length; i++) {
+          if (prevHeap[i] === 0) candidates[i] = 1;
+        }
+      } else {
+        missAddr = -1;
+        candidates = null;
+        prevHeap = null;
       }
-    } else {
-      missAddr = -1;
-      prevHeap = null;
-      stableZeros = null;
-    }
-  });
+    });
+  }
 
-  function monitorDeathbombLoop() {
+  function loop() {
     if (dbCheckbox && dbCheckbox.checked && typeof Module !== 'undefined' && Module.HEAPU8) {
       var heap = Module.HEAPU8;
 
-      if (missAddr === -1 && stableZeros) {
+      if (missAddr === -1 && candidates && prevHeap) {
         for (var i = 0; i < heap.length; i++) {
-          if (stableZeros[i] === 1 && heap[i] !== 0) {
-            if (heap[i] >= 6 && heap[i] <= 10) {
+          if (candidates[i] === 1) {
+            var v = heap[i];
+            var p = prevHeap[i];
+            if (p === 0 && v > 0 && v <= 16) {
+              candidates[i] = 2;
+            } else if (v !== 0) {
+              candidates[i] = 0;
+            }
+          } else if (candidates[i] === 2) {
+            var v2 = heap[i];
+            var p2 = prevHeap[i];
+            if (Math.abs(v2 - p2) === 1 && v2 > 0 && v2 <= 16) {
               missAddr = i;
-              triggerDeathbomb();
+              fireKeyX();
               break;
-            } else {
-              stableZeros[i] = 0;
+            } else if (v2 !== p2) {
+              candidates[i] = 0;
             }
           }
         }
+        prevHeap.set(heap);
       } else if (missAddr !== -1) {
-        var val = heap[missAddr];
-        if (val >= 2 && val <= 10 && prevHeap[missAddr] === 0) {
-          triggerDeathbomb();
+        var cur = heap[missAddr];
+        var old = prevHeap[missAddr];
+        if (old === 0 && cur > 0 && cur <= 16) {
+          fireKeyX();
         }
-        prevHeap[missAddr] = val;
+        prevHeap[missAddr] = cur;
       }
     }
-    requestAnimationFrame(monitorDeathbombLoop);
+    requestAnimationFrame(loop);
   }
 
-  requestAnimationFrame(monitorDeathbombLoop);
+  requestAnimationFrame(loop);
 })();
 </script>
     <script type="text/javascript">
