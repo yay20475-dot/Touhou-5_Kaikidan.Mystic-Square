@@ -1694,32 +1694,42 @@
   var missAddr = -1;
   var candidates = null;
   var prevHeap = null;
+  var lastBombTime = 0;
 
-  function fireKeyX() {
-    if (isBombing) return;
+  function pressXOnce() {
+    var now = performance.now();
+    if (isBombing || now - lastBombTime < 3500) return;
     isBombing = true;
+    lastBombTime = now;
 
     if (typeof toggleAutoKey === 'function') {
       toggleAutoKey(88, true);
+      setTimeout(function() {
+        toggleAutoKey(88, false);
+        isBombing = false;
+      }, 65);
+      return;
     }
 
     var btns = document.querySelectorAll('#softkbd input, #softkbd button, input[type="button"]');
+    var targetBtn = null;
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
       if ((b.value && b.value.toUpperCase() === 'X') || (b.innerText && b.innerText.toUpperCase() === 'X')) {
-        try {
-          b.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
-        } catch (e) {}
-        b.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        targetBtn = b;
+        break;
       }
+    }
+
+    if (targetBtn) {
+      try { targetBtn.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true })); } catch (e) {}
+      targetBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
     }
 
     var targets = [canvas, document, window];
     for (var t = 0; t < targets.length; t++) {
       if (targets[t]) {
-        var evDown = new KeyboardEvent('keydown', {
-          keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true
-        });
+        var evDown = new KeyboardEvent('keydown', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true });
         Object.defineProperty(evDown, 'keyCode', { get: function() { return 88; } });
         Object.defineProperty(evDown, 'which', { get: function() { return 88; } });
         targets[t].dispatchEvent(evDown);
@@ -1727,33 +1737,20 @@
     }
 
     setTimeout(function() {
-      if (typeof toggleAutoKey === 'function') {
-        toggleAutoKey(88, false);
+      if (targetBtn) {
+        try { targetBtn.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true })); } catch (e) {}
+        targetBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
       }
-
-      for (var i = 0; i < btns.length; i++) {
-        var b = btns[i];
-        if ((b.value && b.value.toUpperCase() === 'X') || (b.innerText && b.innerText.toUpperCase() === 'X')) {
-          try {
-            b.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true }));
-          } catch (e) {}
-          b.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-        }
-      }
-
       for (var t = 0; t < targets.length; t++) {
         if (targets[t]) {
-          var evUp = new KeyboardEvent('keyup', {
-            keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true
-          });
+          var evUp = new KeyboardEvent('keyup', { keyCode: 88, which: 88, key: 'x', code: 'KeyX', bubbles: true, cancelable: true });
           Object.defineProperty(evUp, 'keyCode', { get: function() { return 88; } });
           Object.defineProperty(evUp, 'which', { get: function() { return 88; } });
           targets[t].dispatchEvent(evUp);
         }
       }
-
-      setTimeout(function() { isBombing = false; }, 1800);
-    }, 90);
+      isBombing = false;
+    }, 65);
   }
 
   if (dbCheckbox) {
@@ -1763,7 +1760,9 @@
         prevHeap = new Uint8Array(Module.HEAPU8);
         candidates = new Uint8Array(prevHeap.length);
         for (var i = 0; i < prevHeap.length; i++) {
-          if (prevHeap[i] === 0) candidates[i] = 1;
+          if (prevHeap[i] >= 1 && prevHeap[i] <= 8) {
+            candidates[i] = 1;
+          }
         }
       } else {
         missAddr = -1;
@@ -1782,31 +1781,27 @@
           if (candidates[i] === 1) {
             var v = heap[i];
             var p = prevHeap[i];
-            if (p === 0 && v > 0 && v <= 16) {
-              candidates[i] = 2;
-            } else if (v !== 0) {
-              candidates[i] = 0;
-            }
-          } else if (candidates[i] === 2) {
-            var v2 = heap[i];
-            var p2 = prevHeap[i];
-            if (Math.abs(v2 - p2) === 1 && v2 > 0 && v2 <= 16) {
+            if (v === p - 1 && v >= 0 && v <= 7) {
               missAddr = i;
-              fireKeyX();
+              pressXOnce();
               break;
-            } else if (v2 !== p2) {
+            } else if (v !== p) {
               candidates[i] = 0;
             }
           }
         }
         prevHeap.set(heap);
-      } else if (missAddr !== -1) {
+      } else if (missAddr !== -1 && prevHeap) {
         var cur = heap[missAddr];
         var old = prevHeap[missAddr];
-        if (old === 0 && cur > 0 && cur <= 16) {
-          fireKeyX();
+        if (cur === old - 1 && cur >= 0 && cur <= 7) {
+          pressXOnce();
         }
-        prevHeap[missAddr] = cur;
+        if (cur > 8) {
+          missAddr = -1;
+        } else {
+          prevHeap[missAddr] = cur;
+        }
       }
     }
     requestAnimationFrame(loop);
