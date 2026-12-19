@@ -1530,16 +1530,6 @@
         }
       }
 
-      function toggleAutoKey(keyCode, isAuto) {
-        autoState[keyCode] = isAuto;
-        var btnEl = keyCode === 90 ? document.getElementById("btnZ") : document.getElementById("btnShift");
-        if (isAuto) {
-          kd(btnEl, keyCode);
-        } else {
-          ku(btnEl, keyCode);
-        }
-      }
-
       function isFullScreen() {
         return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
       }
